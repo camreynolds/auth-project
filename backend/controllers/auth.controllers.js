@@ -1,8 +1,14 @@
 import {User} from "../models/user.model.js";
 import bcryptjs from "bcryptjs";
+import crypto from "crypto";
 import {generateVerificationToken} from "../utils/generateVerificationToken.js";
 import {generateTokenAndSetCookie} from "../utils/generateTokenAndSetCookie.js"
-import {sendVerificationEmail,sendWelcomeEmail} from "../mailtrap/emails.js";
+import {
+  sendPasswordResetEmail,
+  sendVerificationEmail,
+  sendWelcomeEmail,
+  sendResetSuccessEmail
+} from "../mailtrap/emails.js";
 
 // Hash de bcrypt válido utilizado para igualar el tiempo de respuesta durante el inicio de sesión: 
 // cuando no se encuentra ningún usuario, aun así ejecutamos bcrypt.compare con este hash ficticio; 
@@ -222,5 +228,106 @@ export const logout = async (req,res) => {
   } catch (error) {
     console.error("Error in logout:",error);
     return res.status(500).json({success: false, message:"Unable to log out. Please try again."});
+  }
+};
+
+/** 
+ * Inicia el proceso de recuperación de contraseña creando un token de restablecimiento con límite de tiempo 
+ * y enviándolo por correo electrónico a la cuenta si el correo electrónico proporcionado pertenece a un usuario. 
+ * @param {import("express").Request} req - Solicitud que contiene el correo electrónico de la cuenta. 
+ * @param {import("express").Response} res - Respuesta utilizada para devolver un estado genérico. 
+ * @returns {Promise<void>} 
+ */
+export const forgotPassword = async (req,res) => {
+  const {email} = req.body;
+  const normalizedEmail = email.trim().toLowerCase();
+
+  try {
+    const user = await User.findOne({email:normalizedEmail});
+
+    // Antienumeración: siempre devuelve la misma respuesta genérica, independientemente de 
+    // si la cuenta existe o no, por lo que este endpoint no se puede utilizar para descubrir 
+    // correos electrónicos registrados. (Anteriormente devolvía "Usuario no encontrado"). 
+    // Solo envía el correo electrónico de restablecimiento cuando la cuenta realmente existe.
+    
+    if(user){
+      //Generar token de reinicio
+      const resetToken = crypto.randomBytes(20).toString("hex");
+      const resetTokenExpiredAt = Date.now() + 1 * 60 * 60 * 1000; // Una hora.      
+
+      // Almacena únicamente un hash SHA-256 del token para evitar que una fuga de la base de datos exponga 
+      // enlaces de restablecimiento utilizables. El token en texto plano se envía solo en el correo electrónico.
+      const hashResetToken = crypto.createHash("sha256").update(resetToken).digest("hex");
+
+      user.resetPasswordToken = hashResetToken;
+      user.resetPasswordExpiredAt = resetTokenExpiredAt;
+
+      await user.save();
+
+      // enviar correo electrónico (token en texto plano, no el hash)
+      try {
+        await sendPasswordResetEmail(user.email, `${process.env.SERVER_URI}/reset-password/${resetToken}`)
+      } catch (error) {
+        console.error("Error sending password reset email",error);
+      }
+    };
+
+    res.status(200).json({
+      success: true,
+      message: "If an account exists for that email, a password reset link has been sent",
+    })
+  } catch (error) {
+    console.error("Error in forgotPassword:",error);
+    res.status(400).json({
+      success: false,
+      message: error.message,
+    });
+  };
+};
+
+/** 
+ * Restablece la contraseña de un usuario utilizando un token de restablecimiento válido, invalida los tokens 
+ * de autenticación existentes * y envía un correo electrónico de confirmación de restablecimiento de contraseña.
+ * @param {import("express").Request} req - Solicitud que contiene el token de restablecimiento y la nueva contraseña.
+ * @param {import("express").Response} res - Respuesta utilizada para devolver el estado del restablecimiento. 
+ * @returns {Promise<void>} 
+ */
+export const resetPassword = async (req,res) => {
+  try {
+    const {token} = req.params;
+    const {password} = req.body;
+
+    // Aplica el hash al token entrante de la misma manera que se aplicó al emitirlo, para que pueda
+    // compararse con el hash almacenado (el token en texto plano nunca se guarda).
+    const hashedResetToken = crypto.createHash("sha256").update(token).digest("hex");
+    
+    const user = await User.findOne({
+      resetPasswordToken: hashedResetToken,
+      resetPasswordExpiredAt: {$gt: Date.now()},
+    });
+
+    if(!user){
+      return res.status(200).json({success: false, message:"Invalid or expired reset token."});
+    };
+
+    // actualiza contraseña
+    const hashedPassword = await bcryptjs.hash(password,10);
+
+    user.password = hashedPassword;
+    user.tokenVersion += 1;
+    user.resetPasswordToken = undefined;
+    user.resetPasswordExpiredAt = undefined;
+    await user.save();
+
+    try {
+      await sendResetSuccessEmail(user.email);
+    } catch (error) {
+      console.error("Error sending password reset confirmation email:",error);
+    };
+
+    res.status(200).json({success: true, message: "Password reset successfully"});
+  } catch (error) {
+    console.error("Error in reset password",error);
+    res.status(400).json({success: false, message:error.message})
   }
 };
