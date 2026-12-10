@@ -239,10 +239,16 @@ export const logout = async (req,res) => {
  * @returns {Promise<void>} 
  */
 export const forgotPassword = async (req,res) => {
-  const {email} = req.body;
-  const normalizedEmail = email.trim().toLowerCase();
-
   try {
+    const email = req.body?.email;
+    if(typeof email !== "string" || email.trim().length === 0){
+      return res.status(400).json({
+        success:false,
+        message:"A valid email address is required.",
+      });
+    };
+
+    const normalizedEmail = email.trim().toLowerCase();
     const user = await User.findOne({email:normalizedEmail});
 
     // Antienumeración: siempre devuelve la misma respuesta genérica, independientemente de 
@@ -278,9 +284,9 @@ export const forgotPassword = async (req,res) => {
     })
   } catch (error) {
     console.error("Error in forgotPassword:",error);
-    res.status(400).json({
+    res.status(500).json({
       success: false,
-      message: error.message,
+      message: "Unable to process password reset request. Please try again.",
     });
   };
 };

@@ -53,7 +53,7 @@ userSchema.set("toJSON",{
     delete ret.verificationToken;
     delete ret.verificationTokenExpiredAt;
     delete ret.resetPasswordToken;
-    delete ret.verificationTokenExpiredAt;
+    delete ret.resetPasswordExpiredAt;
     delete ret.tokenVersion;
     delete ret.__v;
     return ret;
