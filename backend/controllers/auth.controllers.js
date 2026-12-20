@@ -139,7 +139,7 @@ export const resendVerificationEmail = async (req,res) => {
     if(user){
       const verificationToken = generateVerificationToken();
       user.verificationToken = verificationToken;
-      
+      user.verificationTokenExpiredAt = Date.now() + 15 * 60 * 1000;
       await user.save();
 
       try{
