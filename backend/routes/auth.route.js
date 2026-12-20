@@ -6,7 +6,8 @@ import {
   login,
   logout,
   forgotPassword,
-  resetPassword
+  resetPassword,
+  checkAuth
 } from "../controllers/auth.controllers.js";
 
 // Se han añadido limitadores de velocidad por ruta para proteger contra ataques de fuerza bruta y abusos.
@@ -29,9 +30,12 @@ import {
   resetPasswordValidation
 } from "../middleware/validations.js"
 
+import { verifyToken } from "../middleware/verifyToken.js";
+
 
 const router = express.Router();
 
+router.get("/check-auth",verifyToken,checkAuth);
 // Valida los datos de registro, aplica límites de tasa de registro y crea una nueva cuenta.
 router.post("/signup",signupLimiter,signupValidation,handleValidationErrors,signup);
 // Valida los datos de inicio de sesión, aplica límites de velocidad de inicio de sesión y autentica al usuario.

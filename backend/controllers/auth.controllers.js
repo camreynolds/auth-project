@@ -337,3 +337,25 @@ export const resetPassword = async (req,res) => {
     res.status(400).json({success: false, message:error.message})
   }
 };
+
+/**
+ * Recupera los detalles de la cuenta del usuario autenticado para la sesión actual.
+ *
+ * @param {import("express").Request} req - Solicitud que contiene el ID del usuario autenticado.
+ * @param {import("express").Response} res - Respuesta utilizada para devolver los datos del usuario o un error.
+ * @returns {Promise<void>}
+ */
+export const checkAuth = async (req,res) => {
+  try{
+    const user = await User.findById(req.userId).select("-password");
+
+    if(!user){
+      return res.status(400).json({success: false, message: "User not found."});
+    };
+
+    res.status(200).json({success: true, user});
+  }catch(error){
+    console.error("Error in checkAuth.",error);
+    res.status(400).json({success:false, message: error.message});
+  };
+};
